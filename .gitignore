@@ -6,6 +6,9 @@ game/
 
 # Build output
 build/
+build-*/
+work/
+saves/
 out/
 cmake-build-*/
 
@@ -22,6 +25,7 @@ cmake-build-*/
 analysis/
 *.bmp
 *.png
+!docs/screenshots/*.png
 *.wav
 
 # OS files

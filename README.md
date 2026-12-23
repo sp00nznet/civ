@@ -5,12 +5,15 @@
 > *"I've played a lot of Civilization in my time, I can tell you."*
 > — Literally everyone who has ever touched this game
 
-![Civilization title screen running natively via static recompilation](docs/screenshots/title.png)
+![A new game: title, difficulty, founding Rome, the city screen, a discovery, exploring](docs/screenshots/hero.gif)
 
-*The recompiled "Sid Meier's CIVILIZATION" title, decoded pixel-perfect and
-running natively on Windows 11. The full intro (logo → birth → credits, in color)
-plays, then New Game drives world generation, the sprite-sheet decode, and the
-civilization-select screen.*
+*The recompiled game running natively on Windows 11, sped up: a new game, founding Rome,
+the first discovery, exploring the coast. All of it is drawn by the original game code.*
+
+| | | |
+|---|---|---|
+| ![Difficulty level](docs/screenshots/new-game.png) | ![Rome founded, 4000 BC](docs/screenshots/rome-founded.png) | ![City screen](docs/screenshots/city.png) |
+| ![Discovering the Alphabet](docs/screenshots/discovery.png) | ![The map](docs/screenshots/map.png) | ![The people add to the palace](docs/screenshots/palace.png) |
 
 ---
 
@@ -183,120 +186,65 @@ overlay modules that are demand-loaded via `INT 3Fh` when called:
 
 ```
 civ/
-├── README.md                    # This file
-├── CMakeLists.txt               # Root build configuration (CMake 3.20+)
-├── civ.syms.toml                # Exported function symbol table
-├── .gitignore                   # Excludes game files and build output
-├── tools/                       # Reverse engineering & analysis tools
-│   ├── CMakeLists.txt
-│   ├── mzparse/                 # MZ header & overlay analyzer
-│   ├── ovldump/                 # Overlay module extractor
-│   ├── picdecode/               # .PIC/.PAL image format analyzer
-│   └── recomp/                  # Static recompilation toolchain
-│       ├── decode16.py          # 16-bit x86 instruction decoder
-│       ├── analyze.py           # Function boundary & call graph analyzer
-│       ├── lift.py              # x86-16 to C code lifter
-│       ├── lift_from_dump.py    # EXEPACK dump lifter (decompressed code)
-│       ├── recomp.py            # Main recompilation driver
-│       ├── map_thunks.py        # Overlay thunk table decoder (EXEPACK + 7-byte entries)
-│       ├── map_thunks2.py       # Thunk caller analysis & cross-overlay constraint solver
-│       └── parse_overlays.py    # Overlay MZ header parser & function finder
-├── include/                     # Public headers
-│   ├── recomp/
-│   │   ├── cpu.h                # CPU state struct (registers, flags, memory)
-│   │   └── dos_compat.h         # DOS API compatibility layer
-│   ├── hal/
-│   │   ├── video.h              # VGA Mode 13h emulation
-│   │   ├── input.h              # Keyboard & mouse HAL
-│   │   └── timer.h              # PIT timer emulation
-│   └── platform/
-│       └── sdl_platform.h       # SDL2 platform layer
-├── src/
-│   ├── main.c                   # Entry point & main game loop
-│   ├── recomp/
-│   │   ├── cpu.c                # CPU state management
-│   │   ├── dos_compat.c         # Full INT 21h/10h/16h/33h implementation
-│   │   └── startup.c            # MSC crt0 replacement
-│   ├── hal/
-│   │   ├── video.c              # VGA DAC palette, mode 13h, vsync
-│   │   ├── input.c              # Keyboard buffer, mouse state
-│   │   └── timer.c              # PIT timer tick emulation
-│   └── platform/
-│       └── sdl_platform.c       # SDL2 window, rendering, input events
-└── RecompiledFuncs/             # Auto-generated C output (gitignored)
-    ├── civ_recomp.h             # Master header (482 function declarations)
-    ├── civ_recomp_000..009.c    # Recompiled game code (132K lines)
-    ├── civ_dump_lifted.c        # Functions lifted from EXEPACK dump (171 funcs)
-    ├── civ_impl.c               # Hand-written implementations (tracked in git)
-    ├── civ_stubs.c              # Stub functions for unresolved symbols (auto-generated)
-    └── civ_aliases.c            # Overlay thunk aliases (auto-generated)
+├── CMakeLists.txt        # build; finds pcrecomp through PCRECOMP_HOME or a sibling folder
+├── tools/lift.py         # lifts CIV.EXE, its 23 overlays and the graphics/sound drivers to C
+├── tools/civ_seeds.txt   # code entry points only reached through pointers
+├── tools/smoke.py        # headless play-through check
+├── src/                  # the DOS machine: memory, INT 21h/10h/16h/33h, VGA, OPL, window
+├── third_party/ymfm/     # OPL emulation
+└── work/civ/gen/         # generated C (never committed)
 ```
+
+`tools/mzparse`, `tools/ovldump` and `tools/picdecode` are stand-alone analysis tools with
+their own `tools/CMakeLists.txt`.
 
 ---
 
 ## Building
 
-### Prerequisites
-
-- **CMake** 3.20+
-- **MSVC** (Visual Studio 2022) or **MinGW-w64**
-- **Python 3** (for recompilation toolchain)
-- **SDL2** via [vcpkg](https://github.com/microsoft/vcpkg): `vcpkg install sdl2:x64-windows`
-
-### Building
+You need CMake 3.20+, Visual Studio 2022, Python 3, your own copy of the
+game, and a current checkout of [pcrecomp](https://github.com/sp00nznet/pcrecomp) next to this
+repo (or `PCRECOMP_HOME` pointing at one). SDL2 is only needed off Windows.
 
 ```bash
-# Step 1: Run the recompiler (generates C files from CIV.EXE)
-py -3 tools/recomp/recomp.py path/to/CIV.EXE RecompiledFuncs
-
-# Step 2: Configure CMake with vcpkg
-cmake -B build -G "Visual Studio 17 2022" -A x64 \
-    -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
-
-# Step 3: Build
+py tools/lift.py path/to/game          # writes work/civ/gen
+cmake -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
+py tools/smoke.py path/to/game         # optional: plays a few turns headless and saves
 ```
 
 ### Running
 
 ```bash
-# Run from the game data directory
-cd path/to/game/data
-path/to/build/Release/civ.exe --gamedir . --scale 3
+build/Release/civ.exe --data path/to/game     # default: game/
 ```
 
-### Running Analysis Tools
+Saved games go to `saves/` (`--save FOLDER` to change), never into the game folder.
+Alt+Enter toggles fullscreen and F11 cycles the display modes. In the setup questions pick
+MCGA/VGA graphics and AdLib sound: the other drivers are lifted but not tested.
 
-```bash
-# Analyze the MZ executable structure
-build/Release/mzparse.exe path/to/civ.exe
-
-# Extract overlay modules
-build/Release/ovldump.exe path/to/civ.exe output_dir/
-
-# Analyze .PIC image files
-build/Release/picdecode.exe path/to/logo.pic
-```
-
-### Running the Recompiler
-
-```bash
-# Disassemble resident code
-py -3 tools/recomp/decode16.py path/to/civ.exe --resident
-
-# Disassemble overlay N
-py -3 tools/recomp/decode16.py path/to/civ.exe --overlay 5
-
-# Analyze function boundaries
-py -3 tools/recomp/analyze.py path/to/civ.exe -symbols civ.syms.toml
-
-# Full recompilation (generates C files)
-py -3 tools/recomp/recomp.py path/to/civ.exe RecompiledFuncs
-```
+---
 
 ---
 
 ## Progress
+
+### Status — whole-program relift (December 2026)
+
+- [x] Lifted from the unpacked CIV.EXE as one memory image: 1,281 functions, 126,118
+      instructions, nothing undecodable. No hand-written game code, stubs or aliases
+- [x] Overlays kept resident; graphics and sound drivers lifted and loaded like DOS did
+- [x] Setup, intro, menu, world generation, difficulty, tribe and name screens
+- [x] Map, units, menus, city screen, research, palace view, end of turn
+- [x] Save and load; the EARTH map
+- [x] AdLib output is produced (not yet compared by ear with the original)
+- [ ] Late game: wonders, diplomacy, war and the space race have not been played through
+- [ ] EGA, Tandy and the other sound drivers
+
+### History — the first pipeline
+
+The phases below describe the earlier function-by-function lift, replaced by the above.
+Its code is in the git history before the relift commit.
 
 ### Phase 0 — Binary Analysis & Documentation
 

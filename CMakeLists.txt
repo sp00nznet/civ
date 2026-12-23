@@ -1,108 +1,77 @@
+# Civilization (DOS, 1991), statically recompiled.
+#
+# Run `py tools/lift.py FOLDER` first (FOLDER: your own copy of the game). The lifted C goes to
+# work/civ/gen and is never committed.
+#
+#   cmake -B build -G "Visual Studio 17 2022" -A x64
+#   cmake --build build --config Release
 cmake_minimum_required(VERSION 3.20)
-project(civ-recomp LANGUAGES C CXX)
+project(civ C CXX)
 
-set(CMAKE_C_STANDARD 17)
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
+option(BSTONE_TRACE "record lifted calls and enable BSTONE_WATCH (slow)" OFF)
 
-# MSVC-specific settings
+# pcrecomp supplies the CPU model (runtime/recomp16/cpu.h) and codeblob.h the lifted C uses.
+set(PCRECOMP_HOME "$ENV{PCRECOMP_HOME}" CACHE PATH "pcrecomp checkout")
+if(NOT PCRECOMP_HOME)
+    foreach(cand ../pcrecomp ../pcrecomp-main ../../pcrecomp ../../pcrecomp-main)
+        if(EXISTS "${CMAKE_SOURCE_DIR}/${cand}/runtime/recomp16/codeblob.h")
+            get_filename_component(PCRECOMP_HOME "${CMAKE_SOURCE_DIR}/${cand}" ABSOLUTE)
+            break()
+        endif()
+    endforeach()
+endif()
+if(NOT EXISTS "${PCRECOMP_HOME}/runtime/recomp16/codeblob.h")
+    message(FATAL_ERROR "pcrecomp not found: set PCRECOMP_HOME to a checkout of https://github.com/sp00nznet/pcrecomp")
+endif()
+
 if(MSVC)
-    add_compile_options(/W4 /utf-8)
-    add_compile_definitions(_CRT_SECURE_NO_WARNINGS UNICODE _UNICODE)
-endif()
-
-# MinGW/GCC settings
-if(MINGW OR CMAKE_C_COMPILER_ID STREQUAL "GNU")
-    add_compile_options(-Wall -Wextra)
-endif()
-
-# ─── Analysis tools ───
-add_subdirectory(tools)
-
-# ─── SDL2 (from vcpkg or system) ───
-find_package(SDL2 CONFIG REQUIRED)
-
-# ─── Include paths ───
-include_directories(${CMAKE_SOURCE_DIR}/include)
-
-# The recompiled code lives in RecompiledFuncs/ and needs access to
-# our headers. It also needs the generated master header.
-include_directories(${CMAKE_SOURCE_DIR}/RecompiledFuncs)
-
-# ─── HAL + DOS compatibility library ───
-add_library(civ_hal STATIC
-    src/hal/video.c
-    src/hal/input.c
-    src/hal/timer.c
-    src/recomp/cpu.c
-    src/recomp/dos_compat.c
-    src/recomp/startup.c
-)
-target_include_directories(civ_hal PUBLIC
-    ${CMAKE_SOURCE_DIR}/include
-    ${CMAKE_SOURCE_DIR}/RecompiledFuncs
-)
-
-# ─── SDL2 platform library ───
-add_library(civ_platform STATIC
-    src/platform/sdl_platform.c
-)
-target_include_directories(civ_platform PUBLIC ${CMAKE_SOURCE_DIR}/include)
-target_link_libraries(civ_platform PUBLIC SDL2::SDL2 SDL2::SDL2main)
-
-# ─── Recompiled game code ───
-# Collect all generated .c files from the recompiler output
-file(GLOB RECOMP_SOURCES
-    "${CMAKE_SOURCE_DIR}/RecompiledFuncs/civ_recomp_*.c"
-    "${CMAKE_SOURCE_DIR}/RecompiledFuncs/civ_stubs.c"
-    "${CMAKE_SOURCE_DIR}/RecompiledFuncs/civ_aliases.c"
-    "${CMAKE_SOURCE_DIR}/RecompiledFuncs/civ_impl.c"
-    "${CMAKE_SOURCE_DIR}/RecompiledFuncs/civ_dump_lifted.c"
-)
-
-if(RECOMP_SOURCES)
-    add_library(civ_recomp STATIC ${RECOMP_SOURCES})
-    target_include_directories(civ_recomp PUBLIC
-        ${CMAKE_SOURCE_DIR}/include
-        ${CMAKE_SOURCE_DIR}/RecompiledFuncs
-    )
-    # Recompiled code calls DOS/BIOS handlers
-    target_link_libraries(civ_recomp PUBLIC civ_hal)
-
-    # Disable some warnings for auto-generated code
-    if(MSVC)
-        target_compile_options(civ_recomp PRIVATE
-            /W2                   # Lower warning level for generated code
-            /wd4101 /wd4102       # Unreferenced locals, unreferenced labels
-            /wd4244 /wd4267       # Conversion warnings
-            /wd4146               # Unary minus on unsigned
-        )
-    else()
-        target_compile_options(civ_recomp PRIVATE
-            -Wno-unused-variable
-            -Wno-unused-label
-            -Wno-unused-but-set-variable
-        )
-    endif()
-
-    # ─── Main executable ───
-    add_executable(civ src/main.c)
-    target_include_directories(civ PRIVATE
-        ${CMAKE_SOURCE_DIR}/include
-        ${CMAKE_SOURCE_DIR}/RecompiledFuncs
-    )
-    target_link_libraries(civ PRIVATE
-        civ_recomp
-        civ_hal
-        civ_platform
-    )
-
-    # On Windows, use WinMain entry for SDL2
-    if(WIN32)
-        target_link_libraries(civ PRIVATE SDL2::SDL2main)
-    endif()
-
-    message(STATUS "Found ${CMAKE_SOURCE_DIR}/RecompiledFuncs/ - building main executable")
+    add_compile_options(/MP /W1 /wd4996 /wd4244 /wd4146 /wd4102 /wd4101 /wd4267 /wd4018 /wd4305 /bigobj)
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+    add_link_options(/STACK:16777216)   # lifted call chains are deep
+    set(HOST_LIBS user32 gdi32 winmm)
 else()
-    message(STATUS "No recompiled sources found - run tools/recomp/recomp.py first")
-    message(STATUS "  py -3 tools/recomp/recomp.py <path-to-CIV.EXE> RecompiledFuncs")
+    if(NOT CMAKE_BUILD_TYPE)
+        set(CMAKE_BUILD_TYPE Release)
+    endif()
+    # 16-bit arithmetic wraps, and the lifted C aliases freely
+    add_compile_options(-w -fwrapv -fno-strict-aliasing)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+    set(HOST_LIBS PkgConfig::SDL2 m)
+    if(APPLE)
+        add_link_options(-Wl,-stack_size,0x1000000)   # lifted call chains are deep
+    endif()
 endif()
+
+add_library(ymfm STATIC
+    third_party/ymfm/ymfm_opl.cpp third_party/ymfm/ymfm_adpcm.cpp third_party/ymfm/ymfm_pcm.cpp)
+target_include_directories(ymfm PUBLIC third_party/ymfm)
+
+set(RUNTIME src/main.c src/machine.c src/dos.c src/vga.c src/audio.c src/x87.c
+            src/host.c src/opl.cpp)
+
+foreach(game civ)
+    set(exe civ)
+    set(gen "${CMAKE_SOURCE_DIR}/work/${game}/gen")
+    if(EXISTS "${gen}/recomp_dispatch.c")
+        file(GLOB lifted CONFIGURE_DEPENDS "${gen}/*.c")
+        add_executable(${exe} WIN32 ${RUNTIME} ${lifted})
+        target_include_directories(${exe} PRIVATE src "${gen}" "${PCRECOMP_HOME}/runtime")
+        target_link_libraries(${exe} PRIVATE ymfm ${HOST_LIBS})
+        if(BSTONE_TRACE)
+            target_compile_definitions(${exe} PRIVATE RECOMP_TRACE BSTONE_DEBUG)
+            if(MSVC)
+                target_compile_options(${exe} PRIVATE /Zi /Oy-)
+                target_link_options(${exe} PRIVATE /DEBUG)
+            endif()
+        endif()
+        if(MSVC)
+            # a console subsystem exe that still opens a window: stdout stays useful
+            set_target_properties(${exe} PROPERTIES WIN32_EXECUTABLE OFF)
+        endif()
+    else()
+        message(STATUS "${exe}: no lifted code in work/${game}/gen -- run tools/lift.py ${game}")
+    endif()
+endforeach()
