@@ -57,7 +57,7 @@ and respect for their work, and a desire to ensure it remains playable forever.
 
 Static recompilation gives us the best of all worlds: the *exact* game logic Sid wrote,
 compiled fresh for modern x86-64, with a thin hardware abstraction layer replacing the
-DOS/VGA/AdLib interfaces with SDL2.
+DOS/VGA/AdLib interfaces with Direct3D 11 and Win32 (SDL2 elsewhere).
 
 ---
 
@@ -220,8 +220,33 @@ build/Release/civ.exe --data path/to/game     # default: game/
 ```
 
 Saved games go to `saves/` (`--save FOLDER` to change), never into the game folder.
-Alt+Enter toggles fullscreen and F11 cycles the display modes. In the setup questions pick
-MCGA/VGA graphics and AdLib sound: the other drivers are lifted but not tested.
+In the setup questions pick MCGA/VGA graphics and AdLib sound: the other drivers are lifted
+but not tested.
+
+### The window
+
+The picture is scaled on the GPU by pcrecomp's shared presenter
+([docs/PRESENT.md](https://github.com/sp00nznet/pcrecomp/blob/main/docs/PRESENT.md)); the game
+still draws 320x200. Settings are kept in `civ.ini` beside the program.
+
+| | |
+|---|---|
+| F12, `--scale` | sharp-bilinear (default), smooth, CRT, nearest, integer |
+| F11 or Alt+Enter, `--fullscreen` | borderless fullscreen |
+| Ctrl+Shift+F10, or right-click on the black bars | the settings menu |
+| in the menu | vivid color (`--look vivid`), mute, pixel art smoothed 2x or 4x (Scale2x, `--smooth 2`), speed 2x or 4x (without sound), a screenshot to `screenshots/` |
+
+F1 to F10 stay the game's. An Xbox controller plays too: the stick or d-pad moves in eight
+directions, A is Enter, B Esc, X Space (no orders), Y found a city, LB fortify, RB wait, LT irrigate,
+RT road, and the right stick is the mouse (press it to click).
+
+### Nintendo 3DS
+
+![Rome founded, on both screens of a 3DS](docs/screenshots/3ds.png)
+
+It also builds for the New 3DS (`tools/build3ds.sh`), with the stylus as the mouse and a bar of
+order keys. It plays in the Azahar emulator and has not been tried on a console yet: see
+[docs/3ds.md](docs/3ds.md).
 
 ---
 
@@ -525,8 +550,8 @@ Its code is in the git history before the relift commit.
 
 - [ ] .CVL sound data loader
 - [ ] SDL2 audio output (AdLib OPL2 synthesis or PCM playback)
-- [ ] Integer scaling (1x, 2x, 3x, 4x)
-- [ ] Windowed / fullscreen toggle
+- [x] Integer scaling
+- [x] Windowed / fullscreen toggle
 - [ ] Modern input improvements (scroll wheel for zoom, etc.)
 - [ ] Windows 11 installer / portable build
 

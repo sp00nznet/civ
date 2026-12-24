@@ -29,6 +29,7 @@ static uint8_t seq_i, gc_i, crtc_i, attr_i, attr_flip;
 static uint8_t dac[256][3], dac_wi, dac_ri, dac_wc, dac_rc, dac_mask = 0xFF;
 static int mode = 3;                 /* BIOS mode: 3 text, 0x13 graphics */
 static int chain4 = 0;
+int vga_dirty = 1;
 static uint8_t misc_out = 0x63;
 
 uint8_t *vga_text_mem(void) { return g_cpu.mem + 0xB8000; }
@@ -38,6 +39,7 @@ static inline int chained(void) { return (seq[4] & 8) != 0; }
 void vga_set_mode(int m)
 {
     mode = m & 0x7F;
+    vga_dirty = 1;
     memset(seq, 0, sizeof seq); memset(gc, 0, sizeof gc); memset(crtc, 0, sizeof crtc);
     seq[2] = 0x0F;
     gc[8] = 0xFF;
@@ -92,6 +94,7 @@ int recomp_mem_write8(CPU *cpu, uint32_t a, uint8_t v)
 #endif
     (void)cpu;
     uint32_t off = a - 0xA0000u;
+    vga_dirty = 1;
     if (chain4) { vram[off] = v; return 1; }
     uint8_t mask = seq[2] & 0x0F;
     uint8_t *p = &vram[off * 4];
@@ -184,6 +187,7 @@ int vga_port_in(uint16_t port, uint8_t *v)
 
 int vga_port_out(uint16_t port, uint8_t v)
 {
+    if (port >= 0x3C0 && port < 0x3D6) vga_dirty = 1;
     switch (port) {
     case 0x3C0:
         if (!attr_flip) attr_i = v; else attr[attr_i & 0x1F] = v;
@@ -206,7 +210,7 @@ int vga_port_out(uint16_t port, uint8_t v)
 }
 
 /* INT 10h palette services land here too. */
-void vga_dac_set(int i, uint8_t r, uint8_t g, uint8_t b) { dac[i & 255][0] = r & 63; dac[i & 255][1] = g & 63; dac[i & 255][2] = b & 63; }
+void vga_dac_set(int i, uint8_t r, uint8_t g, uint8_t b) { vga_dirty = 1; dac[i & 255][0] = r & 63; dac[i & 255][1] = g & 63; dac[i & 255][2] = b & 63; }
 void vga_dac_get(int i, uint8_t *r, uint8_t *g, uint8_t *b) { *r = dac[i & 255][0]; *g = dac[i & 255][1]; *b = dac[i & 255][2]; }
 
 /* ---- scanout --------------------------------------------------------------- */
@@ -242,6 +246,8 @@ void vga_compose(uint32_t *out, int *w, int *h)
             }
         return;
     }
+    uint32_t lut[256];
+    for (int i = 0; i < 256; i++) lut[i] = rgb(i);
     unsigned start = ((unsigned)crtc[0x0C] << 8) | crtc[0x0D];
     unsigned vde = crtc[0x12] | ((crtc[0x07] & 2) << 7) | ((crtc[0x07] & 0x40) << 3);
     unsigned scan = (crtc[0x09] & 0x1F) + 1;
@@ -253,14 +259,14 @@ void vga_compose(uint32_t *out, int *w, int *h)
         unsigned row = crtc[0x13] ? crtc[0x13] * 8u : 320u;
         for (int y = 0; y < rows; y++)
             for (int x = 0; x < 320; x++)
-                out[y * 320 + x] = rgb(vram[(start * 4 + y * row + x) & 0x3FFFF]);
+                out[y * 320 + x] = lut[vram[(start * 4 + y * row + x) & 0x3FFFF]];
         return;
     }
     unsigned row = crtc[0x13] ? crtc[0x13] * 2u : 80u;
     for (int y = 0; y < rows; y++) {
         unsigned base = start + y * row;
         for (int x = 0; x < 320; x++)
-            out[y * 320 + x] = rgb(vram[(((base + (x >> 2)) & 0xFFFF) << 2) | (x & 3)]);
+            out[y * 320 + x] = lut[vram[(((base + (x >> 2)) & 0xFFFF) << 2) | (x & 3)]];
     }
 }
 

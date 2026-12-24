@@ -20,6 +20,13 @@ void    opl_init(void);
 void    opl_write(int data_port, uint8_t v);
 uint8_t opl_status(void);
 int     opl_sample(void);
+#ifdef __3DS__                        /* the chip runs on another core there (port3ds.c) */
+void    port3ds_opl_write(int data_port, uint8_t v);
+uint8_t port3ds_opl_status(void);
+#define opl_write  port3ds_opl_write
+#define opl_status port3ds_opl_status
+#define opl_sample() 0
+#endif
 
 static uint64_t rendered;             /* samples so far */
 
@@ -216,6 +223,9 @@ void audio_advance(uint64_t pit_ticks)
     uint64_t want = (uint64_t)((double)pit_ticks * AUDIO_RATE / PIT_HZ);
     while (rendered < want) {
         int n = (int)((want - rendered) > 2048 ? 2048 : (want - rendered));
+#ifdef __3DS__
+        if (!sb.playing && !spk_on) { memset(buf, 0, n * 4); host_audio(buf, n); rendered += n; continue; }
+#endif
         for (int i = 0; i < n; i++) {
             int s = opl_sample() + sb_sample();
             if (spk_on) { spk_phase += spk_step; if (spk_phase >= 1) spk_phase -= 1; s += spk_phase < 0.5 ? 3000 : -3000; }

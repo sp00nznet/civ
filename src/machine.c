@@ -28,6 +28,8 @@
 #include <dbghelp.h>
 #pragma comment(lib, "dbghelp.lib")
 #endif
+#elif defined(__3DS__)
+#include <3ds.h>
 #else
 #include <time.h>
 #include <unistd.h>
@@ -46,6 +48,8 @@ uint64_t host_us(void)
     if (!f.QuadPart) QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&c);
     return (uint64_t)(c.QuadPart / f.QuadPart * 1000000 + (c.QuadPart % f.QuadPart) * 1000000 / f.QuadPart);
+#elif defined(__3DS__)
+    return (uint64_t)(svcGetSystemTick() * (1e6 / SYSCLOCK_ARM11));
 #else
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -198,7 +202,7 @@ void port_out16(CPU *cpu, uint16_t port, uint16_t v)
 
 /* ---- dispatch ----------------------------------------------------------- */
 
-static void (*lookup(uint16_t seg, uint16_t off))(CPU *)
+static void (*find_fn(uint16_t seg, uint16_t off))(CPU *)
 {
     int32_t lin = ((int32_t)seg - (int32_t)g_load_seg) * 16 + off;
     unsigned lo = 0, hi = g_func_count;
@@ -218,6 +222,19 @@ static void (*lookup(uint16_t seg, uint16_t off))(CPU *)
         if ((int64_t)g_funcs[mid].addr < key) lo = mid + 1; else hi = mid;
     }
     return (lo < g_func_count && (int64_t)g_funcs[lo].addr == key) ? g_funcs[lo].fn : NULL;
+}
+
+/* What find_fn found, by address. A driver loaded somewhere new empties it. */
+static struct { uint32_t key; void (*fn)(CPU *); } found[1024];
+void dispatch_flush(void) { memset(found, 0, sizeof found); }
+
+static void (*lookup(uint16_t seg, uint16_t off))(CPU *)
+{
+    uint32_t key = (uint32_t)seg << 16 | off, i = (key ^ key >> 13) & 1023;
+    if (found[i].fn && found[i].key == key) return found[i].fn;
+    void (*fn)(CPU *) = find_fn(seg, off);
+    if (fn) { found[i].key = key; found[i].fn = fn; }
+    return fn;
 }
 
 /* Code at seg:off the executable does not have: outside the load image, or
@@ -375,11 +392,18 @@ void sb_irq_ack(void);
  * Planet Strike's title fade and lost. POLL_US is sized so the guest runs
  * at roughly the speed of a fast 386 (docs/architecture.md, "Time"). */
 #define POLL_US 300
-static uint64_t virt_us, polls;
+static uint64_t virt_us;
+uint64_t polls;
 
 uint64_t emu_us(void)
 {
-    return g_opt.headless && !g_opt.realtime ? virt_us : host_us() - t_start;
+    if (g_opt.headless) return g_opt.realtime ? host_us() - t_start : virt_us;
+    /* the wall clock, times the settings menu's speed */
+    static uint64_t us, last;
+    uint64_t now = host_us();
+    if (!last) last = t_start;
+    us += (now - last) * window_speed(); last = now;
+    return us;
 }
 
 void machine_report(void)

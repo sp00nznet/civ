@@ -429,8 +429,8 @@ static int load_overlay(const char *name, uint16_t seg, uint16_t rf)
     #undef W
     int known = 0;
     for (unsigned s = 0; s < g_blob_slots; s++) {
-        if (g_blob_seg[s] == seg) g_blob_seg[s] = 0;
-        if (!_stricmp(g_blob_name[s], base_name(name))) { g_blob_seg[s] = seg; known = 1; }
+        if (g_blob_seg[s] == seg) { g_blob_seg[s] = 0; dispatch_flush(); }
+        if (!_stricmp(g_blob_name[s], base_name(name))) { g_blob_seg[s] = seg; known = 1; dispatch_flush(); }
     }
     trace("[dos] load %s at %04X\n", name, seg);
     if (!known) fprintf(stderr, "[dos] %s has no lifted code (DRIVERS in tools/lift.py)\n", name);

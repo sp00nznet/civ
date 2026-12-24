@@ -12,8 +12,13 @@
 #include <strings.h>
 #include <sys/stat.h>
 #define _stricmp strcasecmp
+#ifdef __3DS__                       /* no processes there: --record does nothing */
+#define _popen(c, m) NULL
+#define _pclose fclose
+#else
 #define _popen popen
 #define _pclose pclose
+#endif
 #define _mkdir(p) mkdir((p), 0755)
 #endif
 
@@ -31,9 +36,6 @@ typedef struct {
     int mute;
     int trace;                /* RECOMP_TRACE-ish logging of DOS calls */
     const char *args;         /* game command line tail */
-    int scale;                /* window scale factor */
-    int fullscreen;
-    const char *display;      /* sharp | pixel | crt */
     int realtime;             /* headless, but on the wall clock */
 } Options;
 
@@ -58,6 +60,7 @@ void mouse_abs(double fx, double fy, int buttons);   /* pointer position in the 
 void mouse_set(int x, int y, int buttons);          /* scripted: game coordinates */
 int  machine_port_in(uint16_t port, uint8_t *v);
 int  machine_port_out(uint16_t port, uint8_t v);
+void dispatch_flush(void);            /* a driver was loaded: forget where calls went */
 void call_vector(CPU *cpu, unsigned vec);    /* run whatever is in the IVT, as INT would */
 uint64_t pit_now(void);
 uint64_t emu_us(void);                /* see machine.c: wall clock, or deterministic */
@@ -80,6 +83,7 @@ unsigned vga_scan_start(void);
 unsigned vga_row_bytes(void);
 uint32_t vga_color(int i);
 int vga_map_mask(void);
+extern int vga_dirty;                 /* the picture may have changed since this was cleared */
 extern int g_recomp_tick_budget;
 
 /* audio.c: OPL2 (opl.cpp), Sound Blaster DSP + 8237 DMA, PC speaker */
@@ -95,4 +99,15 @@ void host_init(void);
 void host_frame(void);                /* present + pump, at most once per refresh */
 void host_audio(const int16_t *stereo, int frames);
 void host_shutdown(void);
+void host_picture(void);              /* the last frame, to window.c */
+
+/* window.c: the presenter's window, its settings and its input */
+extern volatile int g_quit_req;       /* the window closed: leave at the next frame */
+void window_settings(void);
+int  window_smooth(int k);
+void window_picture(const uint32_t *px, int w, int h);
+void window_input(void);
+int  window_speed(void);              /* 1, 2 or 4 */
+int  window_muted(void);
+int  window_shot(void);               /* a screenshot was asked for, once */
 #define AUDIO_RATE 49716              /* the OPL2's own rate: 3.579545 MHz / 72 */

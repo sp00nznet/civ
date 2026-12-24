@@ -26,6 +26,18 @@ if(NOT EXISTS "${PCRECOMP_HOME}/runtime/recomp16/codeblob.h")
     message(FATAL_ERROR "pcrecomp not found: set PCRECOMP_HOME to a checkout of https://github.com/sp00nznet/pcrecomp")
 endif()
 
+if(NINTENDO_3DS)                        # bash tools/build3ds.sh
+    file(GLOB lifted CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/work/civ/gen/*.c")
+    add_executable(civ src/main.c src/machine.c src/dos.c src/vga.c src/audio.c src/x87.c src/host.c src/port3ds.c
+        src/opl.cpp third_party/ymfm/ymfm_opl.cpp third_party/ymfm/ymfm_adpcm.cpp third_party/ymfm/ymfm_pcm.cpp ${lifted})
+    target_include_directories(civ PRIVATE src work/civ/gen third_party/ymfm "${PCRECOMP_HOME}/runtime")
+    target_compile_options(civ PRIVATE -O2 -w -fwrapv -fno-strict-aliasing -fsigned-char)
+    target_link_libraries(civ PRIVATE citro2d citro3d ctru m)
+    ctr_generate_smdh(civ.smdh NAME "Civilization" DESCRIPTION "The 1991 DOS game, recompiled" AUTHOR "sp00nznet")
+    ctr_create_3dsx(civ SMDH civ.smdh)
+    return()
+endif()
+
 if(MSVC)
     add_compile_options(/MP /W1 /wd4996 /wd4244 /wd4146 /wd4102 /wd4101 /wd4267 /wd4018 /wd4305 /bigobj)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
@@ -50,7 +62,8 @@ add_library(ymfm STATIC
 target_include_directories(ymfm PUBLIC third_party/ymfm)
 
 set(RUNTIME src/main.c src/machine.c src/dos.c src/vga.c src/audio.c src/x87.c
-            src/host.c src/opl.cpp)
+            src/host.c src/window.c src/opl.cpp)
+include("${PCRECOMP_HOME}/cmake/pcrecomp_present.cmake")
 
 foreach(game civ)
     set(exe civ)
@@ -60,6 +73,7 @@ foreach(game civ)
         add_executable(${exe} WIN32 ${RUNTIME} ${lifted})
         target_include_directories(${exe} PRIVATE src "${gen}" "${PCRECOMP_HOME}/runtime")
         target_link_libraries(${exe} PRIVATE ymfm ${HOST_LIBS})
+        pcrecomp_present(${exe})
         if(BSTONE_TRACE)
             target_compile_definitions(${exe} PRIVATE RECOMP_TRACE BSTONE_DEBUG)
             if(MSVC)
