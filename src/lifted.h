@@ -9,6 +9,9 @@
 #pragma once
 
 #define RECOMP_MEM_HOOK          /* planar VGA: A000 is not plain memory */
+#ifndef BSTONE_DEBUG             /* BSTONE_WATCH sees every write */
+#define RECOMP_MEM_HOOKED(a) ((uint32_t)(a) - 0xA0000u < 0x10000u)
+#endif
 #define RECOMP_IRQ               /* loops poll the timer/keyboard/SB */
 #include "recomp16/cpu.h"
 #include <math.h>
